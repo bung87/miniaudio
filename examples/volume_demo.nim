@@ -4,7 +4,7 @@ import miniaudio
 var engine = AudioEngine.new()
 
 var
-  sound = loadSoundFromFile(engine, "test.wav")
+  sound = loadSoundFromFile(engine, "tests/testdata/test.wav")
 
 sound.looping = true
 sound.start()

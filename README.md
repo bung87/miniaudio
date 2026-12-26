@@ -26,7 +26,7 @@ the module source code to learn how to use them.
 
 ## Example
 
-The program in this example sends the audio read from the WAV file `test.wav`
+The program in this example sends the audio read from the WAV file `tests/testdata/test.wav`
 to the default playback audio device in a loop.
 
 ```nim
@@ -34,7 +34,7 @@ import std/rdstdin
 import miniaudio
 
 var engine = AudioEngine.new()
-var sound = loadSoundFromFile(engine, "test.wav")
+var sound = loadSoundFromFile(engine, "tests/testdata/test.wav")
 
 sound.looping = true
 sound.start()

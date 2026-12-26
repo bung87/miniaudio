@@ -246,7 +246,7 @@ when isMainModule:
 
   var
     engine = AudioEngine.new()
-    sound = loadSoundFromFile(engine, "test.wav")
+    sound = loadSoundFromFile(engine, "tests/testdata/test.wav")
 
   sound.looping = true
   sound.start()

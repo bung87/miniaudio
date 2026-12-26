@@ -4,7 +4,7 @@ import miniaudio
 
 const
   testsDir = currentSourcePath.parentDir
-  testWav = testsDir.parentDir / "test.wav"
+  testWav = testsDir / "testdata" / "test.wav"
 
 {.compile: testsDir / "abi_probe.c".}
 
