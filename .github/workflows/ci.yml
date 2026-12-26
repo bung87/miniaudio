@@ -18,12 +18,18 @@ jobs:
           nim-version: '2.4.4'
       - name: Show Nim version
         run: nim --version
+      - name: Seed offline Nimble package list
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.nimble"
+          printf '[]\n' > "$HOME/.nimble/packages_official.json"
+          printf '[]\n' > "$HOME/.nimble/packages_temp.json"
       - name: Run tests
-        run: nimble test -y
+        run: nimble --offline test -y
       - name: Verify nimble install
         shell: bash
         run: |
-          nimble install -y
+          nimble --offline install -y
           pkg="$(nimble path miniaudio 2>/dev/null | tr -d '\r' | tail -n 1)"
           tmp="$(mktemp -d)"
           cat > "$tmp/smoke.nim" <<'EOF'
