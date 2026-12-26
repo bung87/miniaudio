@@ -9,3 +9,4 @@ nimblecache/
 htmldocs/
 miniaudiocimpl.c
 *.out
+!src/miniaudio/LICENSE

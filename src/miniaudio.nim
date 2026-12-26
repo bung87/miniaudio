@@ -2,33 +2,59 @@ import std/os
 
 const
   srcDir = currentSourcePath.parentDir
-  miniaudioDir = srcDir.parentDir / "miniaudio"
-  futharkOutputPath = srcDir / "miniaudio_gen.nim"
+  miniaudioDir = srcDir / "miniaudio"
+
+when defined(windows):
+  const genFileName = "miniaudio_gen_windows.nim"
+elif defined(macosx):
+  const genFileName = "miniaudio_gen_macos.nim"
+else:
+  const genFileName = "miniaudio_gen_linux.nim"
+
+const futharkOutputPath = srcDir / genFileName
 
 when defined miniAudioUseFuthark:
+  import std/strutils
   import futhark
 
-  importc:
-    outputPath futharkOutputPath
-    path miniaudioDir
-    "miniaudio.h"
+  when defined(macosx):
+    const macSdkPath = staticExec("xcrun --show-sdk-path").strip()
+    importc:
+      outputPath futharkOutputPath
+      path miniaudioDir
+      compilerarg("--sysroot=" & macSdkPath)
+      "miniaudio.h"
+  else:
+    importc:
+      outputPath futharkOutputPath
+      path miniaudioDir
+      "miniaudio.h"
 else:
-  include "miniaudio_gen.nim"
+  when defined(windows):
+    include miniaudio_gen_windows
+  elif defined(macosx):
+    include miniaudio_gen_macos
+  else:
+    include miniaudio_gen_linux
 
 when not defined(nimsuggest):
   {.compile: miniaudioDir / "miniaudio.c".}
-  when defined(posix):
-    {.passL:"-lpthread -lm -ldl".}
+  when defined(linux) or defined(android):
+    {.passL: "-lpthread -lm -ldl".}
+  elif defined(posix) and not defined(macosx):
+    {.passL: "-lpthread -lm".}
 
 import std/typetraits
 
 type
   Listener* = distinct uint32
   TAudioEngine = object of maEngine
+    initialized: bool
   AudioEngine* = ref TAudioEngine
   AudioResult* = maResult
   TSound = object of maSound
-  Sound* =  ref TSound
+    initialized: bool
+  Sound* = ref TSound
   SoundGroup* = distinct ptr maSoundGroup
   MiniAudioError* = object of CatchableError
 
@@ -48,18 +74,36 @@ type
     noDefaultAttachment ## Do not attach to the endpoint by default. Useful for when setting up nodes in a complex graph system.
     noPitch ## Disable pitch shifting with ma_sound_set_pitch() and ma_sound_group_set_pitch(). This is an optimization.
     noSpatialization
+    unknownLength
+    looping
   SoundFlags* = set[SoundFlag]
 
 proc `=destroy`(engine: TAudioEngine) =
-  maEngineUninit(engine.addr)
+  if engine.initialized:
+    maEngineUninit(engine.addr)
 
 proc `=destroy`(sound: TSound) =
-  maSoundUninit(sound.addr)
+  if sound.initialized:
+    maSoundUninit(sound.addr)
 
 template wrapError(body: typed) =
   let res = body
   if res != MaSuccess:
     raise newException(MiniAudioError, $res)
+
+proc toMaSoundFlags(flags: SoundFlags): uint32 =
+  template addFlag(flag: SoundFlag, cFlag: untyped) =
+    if flag in flags:
+      result = result or cast[uint32](cFlag)
+  addFlag(stream, MA_SOUND_FLAG_STREAM)
+  addFlag(decode, MA_SOUND_FLAG_DECODE)
+  addFlag(async, MA_SOUND_FLAG_ASYNC)
+  addFlag(waitInit, MA_SOUND_FLAG_WAIT_INIT)
+  addFlag(unknownLength, MA_SOUND_FLAG_UNKNOWN_LENGTH)
+  addFlag(looping, MA_SOUND_FLAG_LOOPING)
+  addFlag(noDefaultAttachment, MA_SOUND_FLAG_NO_DEFAULT_ATTACHMENT)
+  addFlag(noPitch, MA_SOUND_FLAG_NO_PITCH)
+  addFlag(noSpatialization, MA_SOUND_FLAG_NO_SPATIALIZATION)
 
 converter toMaEnginePtr*(s: AudioEngine): ptr maEngine = cast[ptr maEngine](s)
 
@@ -69,7 +113,7 @@ converter toMaBool*(b: bool): mauint32 = mauint32(b)
 converter fromMaBool*(i: mauint32): bool = bool(i)
 
 iterator listenerIter*(engine: AudioEngine): Listener =
-  for i in 0 .. engine.maEngineGetListenerCount:
+  for i in 0'u32 ..< engine.maEngineGetListenerCount:
     yield Listener(i)
 
 proc getListenerPos*[T: Vec3](engine: AudioEngine, listener: Listener): T =
@@ -108,13 +152,26 @@ converter toMaSoundPtr*(s: Sound): ptr maSound = cast[ptr maSound](s)
 proc new*(_: typedesc[AudioEngine]): AudioEngine =
   new result
   wrapError maEngineInit(nil, result)
+  result.initialized = true
+
+proc new*(_: typedesc[AudioEngine], config: ma_engine_config): AudioEngine =
+  var config = config
+  new result
+  wrapError maEngineInit(config.addr, result)
+  result.initialized = true
 
 proc playSound*(engine: AudioEngine, path: string, group: SoundGroup = SoundGroup(nil)) =
   wrapError maEnginePlaySound(engine, path.cstring, group.distinctBase)
 
-proc loadSoundFromFile*(engine: AudioEngine, path: openarray[char], flags = SoundFlags({})): Sound =
+proc loadSoundFromFile*(engine: AudioEngine, path: openArray[char], flags = SoundFlags({})): Sound =
+  if path.len == 0:
+    raise newException(MiniAudioError, "cannot load a sound from an empty path")
+  var filePath = newString(path.len)
+  for i in 0 ..< path.len:
+    filePath[i] = path[i]
   new result
-  wrapError maSoundInitFromFile(engine, cast[cstring](path[0].addr), cast[uint32](flags), nil, nil, result)
+  wrapError maSoundInitFromFile(engine, filePath.cstring, toMaSoundFlags(flags), nil, nil, result)
+  result.initialized = true
 
 proc looping*(sound: Sound): bool =
   sound.maSoundIsLooping()
@@ -125,8 +182,8 @@ proc `looping=`*(sound: Sound, isLooping: bool) =
 proc spatial*(sound: Sound): bool =
   sound.maSoundIsSpatializationEnabled()
 
-proc `spatial=`*(sound: Sound, isLooping: bool) =
-  sound.maSoundSetSpatializationEnabled(isLooping)
+proc `spatial=`*(sound: Sound, enabled: bool) =
+  sound.maSoundSetSpatializationEnabled(enabled)
 
 proc start*(sound: Sound) =
   wrapError maSoundStart(sound)
@@ -146,7 +203,8 @@ proc length*(sound: Sound): float32 =
 proc duplicate*(engine: AudioEngine, sound: Sound): Sound =
   assert sound != nil
   new result
-  wrapError maSoundInitCopy(engine, sound, 0, nil, nil, result)
+  wrapError maSoundInitCopy(engine, sound, 0'u32, nil, nil, result)
+  result.initialized = true
 
 template setSound(name: untyped, t: typedesc) =
   proc name*(sound: Sound): t =
@@ -166,7 +224,6 @@ setSound(maxDistance, float32)
 setSound(dopplerFactor, float32)
 setSound(panMode, maPanMode)
 
-
 template setVec3s(name: untyped) =
   proc name*[T: Vec3](sound: Sound): T =
     mixin `x=`, `y=`, `z=`
@@ -184,8 +241,6 @@ setVec3s(direction)
 setVec3s(velocity)
 
 when isMainModule:
-  import std/os
-
   type MyVec = tuple
     x, y, z: float32
 
@@ -200,4 +255,3 @@ when isMainModule:
 
   echo "Press Enter to quit..."
   discard stdin.readLine()
-

@@ -57,21 +57,14 @@ proc main() =
   var
     res: ma_result
     context: ma_context
-    backends: array[3, ma_device_backend_config] = [
-      ma_device_backend_config_init(ma_device_backend_jack, nil),
-      ma_device_backend_config_init(ma_device_backend_pulseaudio, nil),
-      ma_device_backend_config_init(ma_device_backend_alsa, nil)
-    ]
     deviceConfig: ma_device_config
     deviceIds: seq[ma_device_id]
     device: ma_device
     data = SineWaveData.default
 
-  res = ma_context_init(
-    cast[ptr ma_device_backend_config](backends[0].addr),
-    backends.len.ma_uint32,
-    nil,
-    context.addr)
+  # Passing nil/0 lets miniaudio use the default backend priority order for the
+  # current platform (CoreAudio, WASAPI, ALSA/PulseAudio, etc.).
+  res = ma_context_init(nil, 0, nil, context.addr)
 
   if res != MA_SUCCESS:
     echo(&"Failed to initialize miniaudio context (error code {res})\n")
@@ -134,7 +127,10 @@ proc main() =
         quit -3
 
     # Set up signal handlers to clean up on exit
-    setSignalProc(signalCb, SIGABRT, SIGHUP, SIGINT, SIGQUIT, SIGTERM)
+    when defined(windows):
+      setSignalProc(signalCb, SIGABRT, SIGINT, SIGTERM)
+    else:
+      setSignalProc(signalCb, SIGABRT, SIGHUP, SIGINT, SIGQUIT, SIGTERM)
 
     # ... and keep running until a signal is received
     echo &"Playing {data.freq} Hz sine wave. Ctrl-C to quit..."

@@ -9,10 +9,20 @@ license       = "MIT"
 srcDir        = "src"
 binDir        = "bin"
 
+when hostOS == "windows":
+  const genFileName = "miniaudio_gen_windows.nim"
+  const testBinName = "miniaudio_testwav.exe"
+elif hostOS == "macosx":
+  const genFileName = "miniaudio_gen_macos.nim"
+  const testBinName = "miniaudio_testwav"
+else:
+  const genFileName = "miniaudio_gen_linux.nim"
+  const testBinName = "miniaudio_testwav"
+
 let
-  wrapperPath = srcDir / "miniaudio_gen.nim"
+  wrapperPath = srcDir / genFileName
   modulePath = srcDir / "miniaudio.nim"
-  testBinPath = binDir / "miniaudio_testwav"
+  testBinPath = binDir / testBinName
 
 skipFiles = @[testBinPath]
 
@@ -23,11 +33,9 @@ requires "nim >= 2.2"
 taskrequires "generate_wrapper", "futhark"
 
 task generate_wrapper, "Generate wrapper module with futhark":
-  if not fileExists("miniaudio/miniaudio.c"):
-    if dirExists(".git") and fileExists(".gitmodules"):
-      exec "git submodule update --init"
-    else:
-      quit "miniaudio source not found and build dir not a git checkout. Can't continue."
+  if not fileExists("src/miniaudio/miniaudio.c"):
+    quit "miniaudio source not found. Can't continue."
 
   rmFile(wrapperPath)
   selfExec("compile -d:release -d:miniAudioUseFuthark --maxLoopIterationsVM:100000000 -o:" & testBinPath & " " & modulePath)
+  selfExec("r --hints:off tools/normalize_gen.nim " & quoteShell(wrapperPath))

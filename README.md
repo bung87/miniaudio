@@ -12,6 +12,12 @@ generator. This means, you can use the the same symbols as in C code, but
 Nim identifier naming and some futhark [symbol renaming rules] apply. For
 example, instead of `ma_device`, you can also use `maDevice` or `madevice`.
 
+The miniaudio amalgamation (`miniaudio.h`, `miniaudio.c`) is vendored under
+`src/miniaudio`, so `nimble install` works without fetching git submodules.
+Pre-generated bindings are included for Linux, macOS, and Windows. To
+regenerate the binding for the current platform in a source checkout, run
+`nimble generate_wrapper` (this requires [futhark] >= 0.16.1).
+
 The module also defines some high-level wrapper objects to provide an
 interface to some parts of the miniaudio API, bringing its use more in line
 with Nim conventions. For now, though, you have to refer to the examples and

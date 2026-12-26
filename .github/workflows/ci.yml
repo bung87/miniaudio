@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: '2.2.x'
+      - name: Show Nim version
+        run: nim --version
+      - name: Run tests
+        run: nimble test -y
+      - name: Verify nimble install
+        shell: bash
+        run: |
+          nimble install -y
+          pkg="$(nimble path miniaudio 2>/dev/null | tr -d '\r' | tail -n 1)"
+          tmp="$RUNNER_TEMP/miniaudio-smoke"
+          mkdir -p "$tmp"
+          cat > "$tmp/smoke.nim" <<'EOF'
+          import miniaudio
+
+          var cfg = ma_engine_config_init()
+          cfg.noDevice = MA_TRUE
+          cfg.channels = 2
+          cfg.sampleRate = 48000
+          let engine = AudioEngine.new(cfg)
+          doAssert sizeof(ma_device) > 0
+          doAssert engine != nil
+          EOF
+          exe="$tmp/smoke"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            exe="$exe.exe"
+          fi
+          nim c --path:"$pkg" --nimcache:"$tmp/nimcache" -o:"$exe" "$tmp/smoke.nim"
+          "$exe"
