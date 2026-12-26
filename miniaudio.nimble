@@ -24,9 +24,6 @@ let
   modulePath = srcDir / "miniaudio.nim"
   testBinPath = binDir / testBinName
 
-# Nimble parses this as INI metadata; use forward slashes on every platform.
-skipFiles = @[binDir & "/" & testBinName]
-
 # Dependencies
 
 requires "nim >= 2.2"
